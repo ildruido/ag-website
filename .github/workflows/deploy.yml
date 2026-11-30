@@ -9,7 +9,8 @@ name: Deploy
 #   Production  a release (a commit on main that changes "version" in package.json), run by hand, or a
 #               "content-updated" event from the content repo.
 # Needs the repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID (setup in docs/PREVIEW.md).
-# Without them the job says so and stops without failing, so a new app's PRs stay green until it is set up.
+# Without them a plain push to main (and a PR preview) says so and stops without failing, so a new app stays green until it is set up;
+# a manual run or a content-updated run fails red, so an approved change never looks published when it is not.
 # Optional repository variables: CLOUDFLARE_PROJECT (default: the repo name), SITE_URL (the public address
 # of the live site), CONTENT_REPO (owner/name of a separate content repo), CONTENT_REF (its branch, tag or
 # commit; default main), and the secret CONTENT_REPO_TOKEN (a read-only token for a private content repo).
@@ -142,8 +143,9 @@ jobs:
             echo "release=false" >> "$GITHUB_OUTPUT"
           fi
           if [ "$(grep release= "$GITHUB_OUTPUT" | tail -1)" = "release=true" ] && { [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; }; then
-            # Hosting not set up: fine for a release push, a failure when someone ran Deploy by hand.
-            if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            # Hosting not set up: fine for a plain push to main, a failure for anything that asked for a deploy
+            # (a manual run, or a content merge), so an approved change never looks published when it is not.
+            if [ "$GITHUB_EVENT_NAME" != "push" ]; then
               echo "::error::Not deployed: CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set; see docs/PREVIEW.md."
               exit 1
             fi
