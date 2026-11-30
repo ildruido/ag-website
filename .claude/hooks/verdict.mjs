@@ -14,11 +14,14 @@
 // Files: .claude/state/review.json and qa.json (kept out of git through .git/info/exclude).
 // Needed only when the diff against the base branch changes more than docs and harness files
 // (prompt files under plugins/studio agents, skills, commands and the template instructions need review, not QA).
+// Harness files a sync, `install` or `pack add` brought, exactly as the lock records them, count as harness files wherever they live.
+// A release commit needs none either: a diff whose only non-doc change is the version field of `package.json` (and the matching
+// version lines of `package-lock.json`) holds nothing that was not reviewed in its own PR (`versionOnly`).
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { risk } from "./review-precheck.mjs";
+import { harnessFiles, risk, standIn } from "./review-precheck.mjs";
 
 const KINDS = { review: ["approve", "changes"], qa: ["pass", "fail"] };
 const GOOD = { review: "approve", qa: "pass" };
@@ -43,12 +46,45 @@ export function ownCode(root, base = "main") {
   const ref = baseRef(root, base);
   if (!ref) return "";
   const names = git(root, "diff", "--name-only", `${ref}...HEAD`) ?? git(root, "diff", "--name-only", ref, "HEAD");
-  const files = (names ?? "").split("\n").filter((n) => n && !isDoc(n));
+  const all = (names ?? "").split("\n").filter(Boolean);
+  const harness = harnessFiles(root, ref, all);
+  const files = all.filter((n) => !isDoc(n) && !harness.has(n));
   if (!files.length) return "";
   const diff = spawnSync("git", ["-C", root, "diff", "-U0", `${ref}...HEAD`, "--", ...files], { encoding: "utf8", maxBuffer: 1 << 28 });
   if (diff.status !== 0) return "";
   const id = spawnSync("git", ["-C", root, "patch-id", "--stable"], { encoding: "utf8", input: diff.stdout });
   return (id.stdout ?? "").split(" ")[0].trim();
+}
+/**
+ * The files of a version bump and nothing else: `package.json` when the commit differs from the base only in its `version`
+ * field, and `package-lock.json` when it differs only in its two version fields (top level and root package) and both now
+ * carry that version. Any other change to either file (a dependency, a script, a resolved package) leaves it out.
+ */
+export function versionOnly(root, ref, names) {
+  const out = new Set();
+  if (!names.includes("package.json")) return out;
+  const from = git(root, "merge-base", ref, "HEAD") || ref;
+  const at = (rev, path) => {
+    try { const v = JSON.parse(git(root, "show", `${rev}:${path}`) ?? ""); return v && typeof v === "object" && !Array.isArray(v) ? v : null; } catch { return null; }
+  };
+  // Everything but the version fields, in the file's own key order: a moved, added or changed key shows.
+  const rest = (o, lockfile) => {
+    const c = structuredClone(o);
+    delete c.version;
+    if (lockfile && c.packages?.[""] && typeof c.packages[""] === "object") delete c.packages[""].version;
+    return JSON.stringify(c);
+  };
+  const was = at(from, "package.json");
+  const now = at("HEAD", "package.json");
+  if (!was || !now || typeof now.version !== "string" || !now.version || rest(was) !== rest(now)) return out;
+  out.add("package.json");
+  if (names.includes("package-lock.json")) {
+    const lockWas = at(from, "package-lock.json");
+    const lockNow = at("HEAD", "package-lock.json");
+    const rootNow = lockNow?.packages?.[""];
+    if (lockWas && lockNow && rest(lockWas, true) === rest(lockNow, true) && lockNow.version === now.version && (rootNow === undefined || rootNow?.version === now.version)) out.add("package-lock.json");
+  }
+  return out;
 }
 /** Where the script lives in this checkout: an app has it under .claude/hooks, app-studio itself under plugins/studio/hooks. */
 const scriptPath = (root) => (existsSync(join(root, ".claude/hooks/verdict.mjs")) ? ".claude/hooks/verdict.mjs" : "plugins/studio/hooks/verdict.mjs");
@@ -92,8 +128,15 @@ export function verdictProblems(root, base = "main") {
   // fail closed: a gate that silently passes is worse than one that asks to fetch.
   const diff = git(root, "diff", "--name-only", `${ref}...HEAD`) ?? git(root, "diff", "--name-only", ref, "HEAD");
   if (diff === null) return [`could not compare HEAD with ${ref} (shallow clone?): run \`git fetch --deepen 50 origin ${base}\` and check again`];
-  const names = diff.split("\n").filter(Boolean);
-  if (!names.some((n) => !isDoc(n))) return [];
+  // Harness files exactly as the lock records them (a sync, a pack change) were reviewed in app-studio: only the rest is judged.
+  const changed = diff.split("\n").filter(Boolean);
+  const harness = harnessFiles(root, ref, changed);
+  const names = changed.filter((n) => !harness.has(n));
+  const code = names.filter((n) => !isDoc(n));
+  if (!code.length) return [];
+  // A release commit: beside docs and the changelog, only the version moved. Any other file in the diff and all of it is judged.
+  const bump = versionOnly(root, ref, code);
+  if (code.every((n) => bump.has(n))) return [];
   // Only prompt files changed: review applies, QA does not.
   const needsQa = names.some((n) => !isDoc(n) && !PROMPT.test(n));
   const short = head.slice(0, 7);
@@ -107,18 +150,25 @@ export function verdictProblems(root, base = "main") {
   const sp = scriptPath(root);
   const r = risk(root, ref);
   const agent = r.reviewer ?? "reviewer";
+  // An agent this very change added (a harness sync, `pack add`) may be missing from the session that must run it (#420).
+  const add = (name) => { if (r.newAgents?.includes(name) && out.length) out[out.length - 1] += `. ${standIn(name)}`; };
   const rv = read("review");
   if (!rv) out.push(`no review result for ${short}: run the \`${agent}\` agent on \`git diff ${ref}...HEAD\` (it ends by writing its result through \`node ${sp} write review\`)`);
   else if (!covers(rv)) out.push(`the review result is for ${String(rv.commit).slice(0, 7)}, not ${short}: this commit changed after the review, so run the \`${agent}\` agent again`);
   else if (rv.verdict !== "approve") out.push(`the review says "${rv.verdict}": fix its findings, commit, and run the \`${agent}\` agent again`);
   else if ((rv.findings ?? []).some((f) => f.severity === "blocking")) out.push("the review result still lists blocking findings: fix them, commit, and run the reviewer again");
   else if (agent === "reviewer-deep" && rv.reviewer !== "reviewer-deep") out.push("this diff is high risk (`node .claude/hooks/review-precheck.mjs risk`): run the `reviewer-deep` agent, not `reviewer`");
+  add(agent);
+  // What code found in the lockfile is said here too, so the thread and the reviewer know which entries to look at.
+  if (out.length && r.lockfile?.length) out[out.length - 1] += `. ${r.lockfile.length} lockfile ${r.lockfile.length === 1 ? "entry is" : "entries are"} not from the npm registry or without an integrity hash, which is why the deep review is asked for: ${r.lockfile.slice(0, 5).join(" | ")}${r.lockfile.length > 5 ? ` | and ${r.lockfile.length - 5} more (\`node ${sp.replace("verdict.mjs", "review-precheck.mjs")} risk\` lists them)` : ""}`;
   if (!needsQa) return out;
+  const before = out.length;
   const qa = read("qa");
   if (!qa) out.push(`no QA result for ${short}: run the \`qa\` agent (it ends by writing its result through \`node ${sp} write qa\`)`);
   else if (!covers(qa)) out.push(`the QA result is for ${String(qa.commit).slice(0, 7)}, not ${short}: this commit changed after QA, so run the \`qa\` agent again`);
   else if (qa.verdict !== "pass") out.push(`QA says "${qa.verdict}": fix its findings, commit, and run the \`qa\` agent again`);
   else if ((qa.findings ?? []).some((f) => f.severity === "blocking")) out.push("the QA result still lists blocking findings: fix them, commit, and run `qa` again");
+  if (out.length > before) add("qa");
   return out;
 }
 
