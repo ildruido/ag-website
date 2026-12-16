@@ -1,5 +1,5 @@
 {
-  "studio": "0.48.3",
+  "studio": "0.48.4",
   "packs": {
     "roadmap": "0.2.1",
     "static-site": "0.1.5"
@@ -18,7 +18,7 @@
     ".claude/agents/reviewer.md": "345ce1a1b5c82d92182fa24479d2abfc6a9c93ffd131e90cf9b5d4b0f86e6623",
     ".claude/hooks/app-setup.mjs": "e7ff91070c83eca8d30f8cb27e41272957fbb6061940c7c5cac76a9cbf494b87",
     ".claude/hooks/backlog.mjs": "868be97266648726ac35f4211ff0ffc321016efd8733a3eb80d96164127986de",
-    ".claude/hooks/check.mjs": "ef11a8ffd26b34192691a21c1927d50a32cf22ec161e10a3c66d22f10659ef98",
+    ".claude/hooks/check.mjs": "132e1243c8b96cd962d70ce1e26e581332ca33f1c8a30ba9a0435370e9af793f",
     ".claude/hooks/cloud-setup.mjs": "6a856f37a92e047893486c9ee7061dcda45f29604b9459daad25b6784f32d1bd",
     ".claude/hooks/decisions.mjs": "7fe292efa6e2abaed0a22457bcc6b2404b61c88569c8e35125f6b9b9b999788b",
     ".claude/hooks/failure-summary.mjs": "fb3a337a5687b6783d82e93938d96df9d590487ad58103373076fa681ca19117",
@@ -36,7 +36,7 @@
     ".claude/packs/static-site/STACK.md": "59d41155aae700dad2750676423ed1d2dd436c03d59f63e9821771dc4a3e8bb9",
     ".claude/packs/static-site/pack.json": "567d4f6d490ab2e810add5322a71e9f3721d7fb0a6a4837ce20b7dce88eef98e",
     ".claude/skills/build-feature/SKILL.md": "31ab8a4acc5f152443a6610816dc8e2c917e62f9c2f95188987ab8b9ad610a36",
-    ".claude/skills/build-feature/merge.md": "b178b921cb48af33f75c2e2cecc483b8d16eb5c2528e0f553a4898625a3927c2",
+    ".claude/skills/build-feature/merge.md": "f32ad8604e037bc1fae9aba1dada6bd793ee8468f661822ce788587d39e61ad2",
     ".claude/skills/harness-idea/SKILL.md": "c8e44743c7ea5d00a6a54e44dbb55726da0e743681d5d6beb5add12a3fe51ea3",
     ".claude/skills/harness-idea/dup-search.mjs": "b7372a1d298619f5b7c667e0b2539e4acb86d0205df3cff69e92bd0571a34e4d",
     ".claude/skills/harness-idea/idea-file.mjs": "fe13d7c33c6bf5688461e966be91e81294a8098a62c348f8390295df4b521695",
